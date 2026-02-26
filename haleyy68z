@@ -1,0 +1,203 @@
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = Workspace.CurrentCamera
+
+local lp = Players.LocalPlayer
+
+-- État global
+getgenv().BestPetESP = getgenv().BestPetESP or {
+    active = false,
+    currentTarget = nil,
+    line = nil,
+    billboard = nil
+}
+
+-- Fonction pour créer la ligne rouge (Tracer)
+local function createTracer()
+    if getgenv().BestPetESP.line then pcall(function() getgenv().BestPetESP.line:Remove() end) end
+    local line = Drawing.new("Line")
+    line.Color = Color3.fromRGB(255, 0, 0)
+    line.Thickness = 2
+    line.Transparency = 1
+    line.Visible = false
+    getgenv().BestPetESP.line = line
+    return line
+end
+
+-- Fonction pour créer l'étiquette au-dessus de la cible
+local function createBillboard(part, nameTxt, priceTxt)
+    if getgenv().BestPetESP.billboard then getgenv().BestPetESP.billboard:Destroy() end
+    
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "BrainrotLabel"
+    bb.Size = UDim2.new(0, 200, 0, 50)
+    bb.AlwaysOnTop = true
+    bb.StudsOffset = Vector3.new(0, 4, 0)
+    bb.Adornee = part
+    bb.Parent = CoreGui
+    
+    local nameWrap = Instance.new("TextLabel", bb)
+    nameWrap.Size = UDim2.new(1, 0, 0, 25)
+    nameWrap.BackgroundTransparency = 1
+    nameWrap.Text = nameTxt
+    nameWrap.TextColor3 = Color3.fromRGB(255, 255, 0) -- Jaune pour le nom
+    nameWrap.Font = Enum.Font.GothamBlack
+    nameWrap.TextSize = 16
+    nameWrap.TextStrokeTransparency = 0.5
+    
+    local priceWrap = Instance.new("TextLabel", bb)
+    priceWrap.Size = UDim2.new(1, 0, 0, 25)
+    priceWrap.Position = UDim2.new(0, 0, 0, 20)
+    priceWrap.BackgroundTransparency = 1
+    priceWrap.Text = "Price: " .. priceTxt
+    priceWrap.TextColor3 = Color3.fromRGB(0, 255, 100) -- Vert pour le prix
+    priceWrap.Font = Enum.Font.GothamBold
+    priceWrap.TextSize = 14
+    priceWrap.TextStrokeTransparency = 0.5
+    
+    getgenv().BestPetESP.billboard = bb
+end
+
+local function parseValue(text)
+    text = tostring(text or ""):gsub("%s", "")
+    local num, suffix = text:match("([%d%.]+)([KkMmBbTt]?)")
+    if not num then return 0 end
+    num = tonumber(num) or 0
+    local multipliers = {K=1e3, M=1e6, B=1e9, T=1e12}
+    local mult = multipliers[(suffix or ""):upper()] or 1
+    return num * mult
+end
+
+local function cleanup()
+    if getgenv().BestPetESP.line then getgenv().BestPetESP.line.Visible = false end
+    if getgenv().BestPetESP.billboard then getgenv().BestPetESP.billboard:Destroy() end
+    getgenv().BestPetESP.currentTarget = nil
+end
+
+-- Boucle de mise à jour (Heartbeat pour la rapidité)
+RunService.Heartbeat:Connect(function()
+    if not getgenv().BestPetESP.active then 
+        cleanup()
+        return 
+    end
+
+    local debris = Workspace:FindFirstChild("Debris")
+    if not debris then return end
+
+    local bestPet = {value = -1, part = nil, name = "", price = ""}
+    
+    -- Scan du meilleur
+    for _, template in ipairs(debris:GetChildren()) do
+        if template.Name == "FastOverheadTemplate" then
+            local surfaceGui = template:FindFirstChildOfClass("SurfaceGui")
+            if surfaceGui and surfaceGui.Adornee then
+                local genLabel = surfaceGui:FindFirstChild("Generation", true)
+                local nameLabel = surfaceGui:FindFirstChild("DisplayName", true)
+                if genLabel then
+                    local val = parseValue(genLabel.Text)
+                    if val > bestPet.value then
+                        bestPet.value = val
+                        bestPet.part = surfaceGui.Adornee
+                        bestPet.price = genLabel.Text
+                        bestPet.name = nameLabel and nameLabel.Text or "Brainrot"
+                    end
+                end
+            end
+        end
+    end
+
+    -- Mise à jour visuelle
+    if bestPet.part and lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
+        getgenv().BestPetESP.currentTarget = bestPet.part
+        
+        -- Ligne (Tracer)
+        local charPos, charOnScreen = Camera:WorldToViewportPoint(lp.Character.HumanoidRootPart.Position)
+        local targetPos, targetOnScreen = Camera:WorldToViewportPoint(bestPet.part.Position)
+        
+        if targetOnScreen and charOnScreen then
+            if not getgenv().BestPetESP.line then createTracer() end
+            local line = getgenv().BestPetESP.line
+            line.From = Vector2.new(charPos.X, charPos.Y) -- Part de TOI
+            line.To = Vector2.new(targetPos.X, targetPos.Y) -- Vers le BRAINROT
+            line.Visible = true
+        else
+            if getgenv().BestPetESP.line then getgenv().BestPetESP.line.Visible = false end
+        end
+
+        -- Étiquette (Billboard)
+        if not getgenv().BestPetESP.billboard or getgenv().BestPetESP.billboard.Adornee ~= bestPet.part then
+            createBillboard(bestPet.part, bestPet.name, bestPet.price)
+        end
+    else
+        cleanup()
+    end
+end)
+
+-- ===================== INTERFACE GUI =====================
+
+if CoreGui:FindFirstChild("HaleyyESP") then CoreGui.HaleyyESP:Destroy() end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "HaleyyESP"
+sg.ResetOnSpawn = false
+sg.Parent = CoreGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 200, 0, 110)
+main.Position = UDim2.new(0, 50, 0, 50)
+main.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = sg
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(255, 0, 0)
+stroke.Thickness = 1.6
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 30)
+title.BackgroundTransparency = 1
+title.Text = "ESP by haleyy68z"
+title.TextColor3 = Color3.fromRGB(255, 0, 0)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.Parent = main
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0.8, 0, 0, 35)
+btn.Position = UDim2.new(0.1, 0, 0.35, 0)
+btn.BackgroundColor3 = Color3.fromRGB(180, 40, 40)
+btn.Text = "Desactived"
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 16
+btn.Parent = main
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+local discord = Instance.new("TextButton")
+discord.Size = UDim2.new(1, 0, 0, 20)
+discord.Position = UDim2.new(0, 0, 0.8, 0)
+discord.BackgroundTransparency = 1
+discord.Text = "discord.gg/7WGT5DPq"
+discord.TextColor3 = Color3.fromRGB(150, 150, 150)
+discord.Font = Enum.Font.GothamMedium
+discord.TextSize = 10
+discord.Parent = main
+
+btn.MouseButton1Click:Connect(function()
+    getgenv().BestPetESP.active = not getgenv().BestPetESP.active
+    btn.Text = getgenv().BestPetESP.active and "Activate" or "Desactived"
+    btn.BackgroundColor3 = getgenv().BestPetESP.active and Color3.fromRGB(40, 180, 40) or Color3.fromRGB(180, 40, 40)
+    if not getgenv().BestPetESP.active then cleanup() end
+end)
+
+discord.MouseButton1Click:Connect(function()
+    if setclipboard then setclipboard("https://discord.gg/7WGT5DPq") discord.Text = "Copied!" task.wait(2) discord.Text = "discord.gg/7WGT5DPq" end
+end)
+
+print("ESP by haleyy68z v2 chargé (Tracer de toi + Labels).")
